@@ -7,8 +7,9 @@ import {
   transactionDraftSchema,
   type TransactionDraft,
 } from "@/lib/ai/schemas";
-import { JAKARTA_TIMEZONE, normalizeToUtcIso } from "@/lib/date";
+import { JAKARTA_TIMEZONE } from "@/lib/date";
 import { normalizeIndonesianAmount } from "@/lib/parsing/amount";
+import { resolveRelativeJakartaDate } from "@/lib/parsing/date";
 
 export interface ParseChatAccount {
   id: string;
@@ -125,7 +126,6 @@ export async function parseChat(
     throw new Error("Output Gemini tidak sesuai skema draft transaksi.");
   }
 
-  const defaultUtcIso = now.toISOString();
   const drafts: TransactionDraft[] = llmResult.data.transactions.map((item) => {
     const warnings: string[] = [];
     const amount = normalizeIndonesianAmount(item.amount);
@@ -133,9 +133,13 @@ export async function parseChat(
       warnings.push("Nominal tidak terbaca atau perlu diisi manual.");
     }
 
-    const occurredAt =
-      (item.dateText ? normalizeToUtcIso(item.dateText) : null) ??
-      defaultUtcIso;
+    const resolvedDate = resolveRelativeJakartaDate(item.dateText, now);
+    if (!resolvedDate.resolved && item.dateText) {
+      warnings.push(
+        `Tanggal "${item.dateText}" tidak dikenali, menggunakan waktu sekarang.`
+      );
+    }
+    const occurredAt = resolvedDate.utcIso;
 
     const matchedCategory = findByNameInsensitive(
       ctx.categories,
