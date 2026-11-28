@@ -1,0 +1,181 @@
+import type { GoogleGenAI } from "@google/genai";
+import { DEFAULT_GEMINI_MODEL, getGeminiClient } from "@/lib/ai/client";
+import { buildParseChatPrompt, PARSE_PROMPT_VERSION } from "@/lib/ai/prompts";
+import {
+  chatParseLlmSchema,
+  chatParseResponseSchema,
+  transactionDraftSchema,
+  type TransactionDraft,
+} from "@/lib/ai/schemas";
+import { JAKARTA_TIMEZONE, normalizeToUtcIso } from "@/lib/date";
+import { normalizeIndonesianAmount } from "@/lib/parsing/amount";
+
+export interface ParseChatAccount {
+  id: string;
+  name: string;
+  type: string;
+}
+
+export interface ParseChatCategory {
+  id: string;
+  name: string;
+}
+
+export interface ParseChatContext {
+  now?: Date;
+  timezone?: string;
+  accounts: ReadonlyArray<ParseChatAccount>;
+  categories: ReadonlyArray<ParseChatCategory>;
+}
+
+export interface ParseChatResult {
+  drafts: TransactionDraft[];
+  warnings: string[];
+  promptVersion: string;
+  usage: {
+    inputTokens: number | null;
+    outputTokens: number | null;
+  };
+  latencyMs: number;
+}
+
+export interface ParseChatDeps {
+  client?: Pick<GoogleGenAI, "models">;
+  model?: string;
+}
+
+function formatNowJakarta(date: Date, timezone: string): string {
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  })
+    .format(date)
+    .replace(" ", "T");
+}
+
+function findByNameInsensitive<T extends { id: string; name: string }>(
+  items: ReadonlyArray<T>,
+  name: string | null | undefined
+): T | null {
+  if (!name) return null;
+  const target = name.trim().toLowerCase();
+  if (!target) return null;
+  return items.find((item) => item.name.trim().toLowerCase() === target) ?? null;
+}
+
+/**
+ * Mengubah kalimat chat pengguna menjadi satu atau lebih draft transaksi
+ * tervalidasi Zod menggunakan Gemini structured output (`parse-v1`).
+ */
+export async function parseChat(
+  text: string,
+  ctx: ParseChatContext,
+  deps: ParseChatDeps = {}
+): Promise<ParseChatResult> {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    throw new Error("Teks transaksi tidak boleh kosong.");
+  }
+
+  const now = ctx.now ?? new Date();
+  const timezone = ctx.timezone ?? JAKARTA_TIMEZONE;
+  const client = deps.client ?? getGeminiClient();
+  const model = deps.model ?? DEFAULT_GEMINI_MODEL;
+
+  const systemInstruction = buildParseChatPrompt({
+    nowJakartaIso: formatNowJakarta(now, timezone),
+    timezone,
+    accounts: ctx.accounts,
+    categories: ctx.categories,
+  });
+
+  const startedAt = Date.now();
+  const response = await client.models.generateContent({
+    model,
+    contents: trimmed,
+    config: {
+      systemInstruction,
+      responseMimeType: "application/json",
+      responseSchema: chatParseResponseSchema,
+      temperature: 0.1,
+    },
+  });
+  const latencyMs = Date.now() - startedAt;
+
+  const rawText = response.text;
+  if (!rawText) {
+    throw new Error("Respons Gemini kosong.");
+  }
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(rawText);
+  } catch {
+    throw new Error("Output Gemini bukan JSON yang valid.");
+  }
+
+  const llmResult = chatParseLlmSchema.safeParse(parsedJson);
+  if (!llmResult.success) {
+    throw new Error("Output Gemini tidak sesuai skema draft transaksi.");
+  }
+
+  const defaultUtcIso = now.toISOString();
+  const drafts: TransactionDraft[] = llmResult.data.transactions.map((item) => {
+    const warnings: string[] = [];
+    const amount = normalizeIndonesianAmount(item.amount);
+    if (amount === null) {
+      warnings.push("Nominal tidak terbaca atau perlu diisi manual.");
+    }
+
+    const occurredAt =
+      (item.dateText ? normalizeToUtcIso(item.dateText) : null) ??
+      defaultUtcIso;
+
+    const matchedCategory = findByNameInsensitive(
+      ctx.categories,
+      item.categoryName
+    );
+    if (item.categoryName && !matchedCategory) {
+      warnings.push(`Kategori "${item.categoryName}" tidak ditemukan.`);
+    }
+
+    const matchedAccount = findByNameInsensitive(
+      ctx.accounts,
+      item.accountName
+    );
+    if (item.accountName && !matchedAccount) {
+      warnings.push(`Sumber dana "${item.accountName}" tidak ditemukan.`);
+    }
+
+    return transactionDraftSchema.parse({
+      amount,
+      type: item.type,
+      occurredAt,
+      merchant: item.merchant ?? null,
+      note: item.note ?? null,
+      categoryId: matchedCategory?.id ?? null,
+      categoryName: matchedCategory?.name ?? null,
+      accountId: matchedAccount?.id ?? null,
+      accountName: matchedAccount?.name ?? null,
+      source: "chat",
+      warnings,
+    });
+  });
+
+  return {
+    drafts,
+    warnings: llmResult.data.warnings,
+    promptVersion: PARSE_PROMPT_VERSION,
+    usage: {
+      inputTokens: response.usageMetadata?.promptTokenCount ?? null,
+      outputTokens: response.usageMetadata?.candidatesTokenCount ?? null,
+    },
+    latencyMs,
+  };
+}

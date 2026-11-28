@@ -88,3 +88,32 @@ export const transactionDraftResponseSchema: Schema = {
   },
   required: ["amount", "type"],
 };
+
+export const chatParseLlmSchema = z.object({
+  transactions: z.array(transactionDraftLlmSchema),
+  warnings: z.array(z.string()).default([]),
+});
+
+export type ChatParseLlm = z.infer<typeof chatParseLlmSchema>;
+
+/**
+ * Skema JSON structured output untuk parsing chat (mendukung multi-transaksi).
+ */
+export const chatParseResponseSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    transactions: {
+      type: Type.ARRAY,
+      items: transactionDraftResponseSchema,
+      description:
+        "Daftar transaksi yang diekstrak dari kalimat pengguna. Kosong jika kalimat bukan tentang transaksi.",
+    },
+    warnings: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description:
+        "Peringatan jika ada informasi yang kurang jelas atau kalimat bukan transaksi.",
+    },
+  },
+  required: ["transactions", "warnings"],
+};
