@@ -10,6 +10,7 @@ import {
 import { JAKARTA_TIMEZONE } from "@/lib/date";
 import { normalizeIndonesianAmount } from "@/lib/parsing/amount";
 import { resolveRelativeJakartaDate } from "@/lib/parsing/date";
+import { validateTransactionDraft } from "@/lib/parsing/validate-draft";
 
 export interface ParseChatAccount {
   id: string;
@@ -157,6 +158,11 @@ export async function parseChat(
       warnings.push(`Sumber dana "${item.accountName}" tidak ditemukan.`);
     }
 
+    const validatedWarnings = validateTransactionDraft(
+      { amount, occurredAt, warnings },
+      now
+    );
+
     return transactionDraftSchema.parse({
       amount,
       type: item.type,
@@ -168,7 +174,7 @@ export async function parseChat(
       accountId: matchedAccount?.id ?? null,
       accountName: matchedAccount?.name ?? null,
       source: "chat",
-      warnings,
+      warnings: validatedWarnings,
     });
   });
 
