@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db";
+import { GeminiServiceError } from "@/lib/ai/errors";
 import { parseJsonBody, requireApiUserId } from "@/lib/http";
 import { parseChat } from "@/lib/parsing/chat";
 import {
@@ -37,10 +38,27 @@ export async function POST(request: Request) {
     listCategories(db, auth.userId),
   ]);
 
-  const result = await parseChat(parsed.data.text, {
-    accounts,
-    categories,
-  });
-
-  return NextResponse.json(result, { status: 200 });
+  try {
+    const result = await parseChat(parsed.data.text, {
+      accounts,
+      categories,
+    });
+    return NextResponse.json(result, { status: 200 });
+  } catch (err) {
+    if (err instanceof GeminiServiceError) {
+      return NextResponse.json(
+        { error: err.message, code: err.code, allowManual: true },
+        { status: err.status }
+      );
+    }
+    return NextResponse.json(
+      {
+        error:
+          "Gagal memproses kalimat dengan AI. Silakan coba lagi atau isi transaksi secara manual.",
+        code: "UNAVAILABLE",
+        allowManual: true,
+      },
+      { status: 503 }
+    );
+  }
 }

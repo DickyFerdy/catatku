@@ -2,7 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { utcIsoToJakartaDateTimeInput } from "@/lib/date";
+import {
+  nowJakartaDateTimeInput,
+  utcIsoToJakartaDateTimeInput,
+} from "@/lib/date";
 
 interface OptionItem {
   id: string;
@@ -43,6 +46,7 @@ export function ChatExpenseLogger() {
 
   const [parsing, setParsing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [allowManualFallback, setAllowManualFallback] = useState(false);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -72,6 +76,7 @@ export function ChatExpenseLogger() {
   async function handleParse(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setAllowManualFallback(false);
     setSavedMessage(null);
     setGlobalWarnings([]);
     setParsing(true);
@@ -87,10 +92,12 @@ export function ChatExpenseLogger() {
         drafts?: ApiDraft[];
         warnings?: string[];
         error?: string;
+        allowManual?: boolean;
       };
 
       if (!res.ok || !data.drafts) {
         setError(data.error ?? "Gagal memproses kalimat transaksi.");
+        setAllowManualFallback(Boolean(data.allowManual) || res.status >= 500 || res.status === 429);
         return;
       }
 
@@ -125,6 +132,27 @@ export function ChatExpenseLogger() {
 
   function discardDraft(key: string) {
     setDrafts((prev) => prev.filter((d) => d.key !== key));
+  }
+
+  function createManualDraftFromText() {
+    setError(null);
+    setAllowManualFallback(false);
+    setDrafts((prev) => [
+      {
+        key: `manual-${Date.now()}`,
+        amount: "",
+        type: "expense",
+        occurredAt: nowJakartaDateTimeInput(),
+        merchant: "",
+        note: text.trim(),
+        categoryId: "",
+        accountId: "",
+        warnings: ["Diisi manual karena AI sedang tidak tersedia."],
+        saving: false,
+        error: null,
+      },
+      ...prev,
+    ]);
   }
 
   async function saveDraft(draft: EditableDraft) {
@@ -236,12 +264,29 @@ export function ChatExpenseLogger() {
       </form>
 
       {error ? (
-        <p
+        <div
           role="alert"
-          className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
+          className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
         >
-          {error}
-        </p>
+          <p>{error}</p>
+          {allowManualFallback ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={createManualDraftFromText}
+                className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+              >
+                Buat Draft Manual di Sini
+              </button>
+              <Link
+                href="/transactions/new"
+                className="rounded-lg border border-red-300 px-3 py-1.5 text-xs font-medium hover:bg-red-100 dark:border-red-800 dark:hover:bg-red-900/40"
+              >
+                Buka Form Manual
+              </Link>
+            </div>
+          ) : null}
+        </div>
       ) : null}
 
       {savedMessage ? (

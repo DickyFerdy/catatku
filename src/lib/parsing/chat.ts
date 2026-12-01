@@ -1,5 +1,11 @@
 import type { GoogleGenAI } from "@google/genai";
 import { DEFAULT_GEMINI_MODEL, getGeminiClient } from "@/lib/ai/client";
+import {
+  DEFAULT_GEMINI_TIMEOUT_MS,
+  GeminiServiceError,
+  mapGeminiError,
+  withTimeout,
+} from "@/lib/ai/errors";
 import { buildParseChatPrompt, PARSE_PROMPT_VERSION } from "@/lib/ai/prompts";
 import {
   chatParseLlmSchema,
@@ -44,6 +50,7 @@ export interface ParseChatResult {
 export interface ParseChatDeps {
   client?: Pick<GoogleGenAI, "models">;
   model?: string;
+  timeoutMs?: number;
 }
 
 function formatNowJakarta(date: Date, timezone: string): string {
@@ -87,8 +94,15 @@ export async function parseChat(
 
   const now = ctx.now ?? new Date();
   const timezone = ctx.timezone ?? JAKARTA_TIMEZONE;
-  const client = deps.client ?? getGeminiClient();
   const model = deps.model ?? DEFAULT_GEMINI_MODEL;
+  const timeoutMs = deps.timeoutMs ?? DEFAULT_GEMINI_TIMEOUT_MS;
+
+  let client: Pick<GoogleGenAI, "models">;
+  try {
+    client = deps.client ?? getGeminiClient();
+  } catch (err) {
+    throw mapGeminiError(err);
+  }
 
   const systemInstruction = buildParseChatPrompt({
     nowJakartaIso: formatNowJakarta(now, timezone),
@@ -98,33 +112,53 @@ export async function parseChat(
   });
 
   const startedAt = Date.now();
-  const response = await client.models.generateContent({
-    model,
-    contents: trimmed,
-    config: {
-      systemInstruction,
-      responseMimeType: "application/json",
-      responseSchema: chatParseResponseSchema,
-      temperature: 0.1,
-    },
-  });
+  let response;
+  try {
+    response = await withTimeout(
+      client.models.generateContent({
+        model,
+        contents: trimmed,
+        config: {
+          systemInstruction,
+          responseMimeType: "application/json",
+          responseSchema: chatParseResponseSchema,
+          temperature: 0.1,
+        },
+      }),
+      timeoutMs
+    );
+  } catch (err) {
+    throw mapGeminiError(err);
+  }
   const latencyMs = Date.now() - startedAt;
 
   const rawText = response.text;
   if (!rawText) {
-    throw new Error("Respons Gemini kosong.");
+    throw new GeminiServiceError(
+      "INVALID_RESPONSE",
+      502,
+      "AI mengembalikan respons kosong. Silakan coba lagi atau isi secara manual."
+    );
   }
 
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(rawText);
   } catch {
-    throw new Error("Output Gemini bukan JSON yang valid.");
+    throw new GeminiServiceError(
+      "INVALID_RESPONSE",
+      502,
+      "Output AI bukan format JSON yang valid. Silakan coba lagi atau isi secara manual."
+    );
   }
 
   const llmResult = chatParseLlmSchema.safeParse(parsedJson);
   if (!llmResult.success) {
-    throw new Error("Output Gemini tidak sesuai skema draft transaksi.");
+    throw new GeminiServiceError(
+      "INVALID_RESPONSE",
+      502,
+      "Output AI tidak sesuai skema draft transaksi. Silakan coba lagi atau isi secara manual."
+    );
   }
 
   const drafts: TransactionDraft[] = llmResult.data.transactions.map((item) => {
