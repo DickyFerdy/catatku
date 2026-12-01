@@ -8,6 +8,7 @@ import {
   listAccounts,
   listCategories,
 } from "@/lib/queries/accounts-categories";
+import { createExtractionRun } from "@/lib/queries/extraction-runs";
 
 const parseChatRequestSchema = z.object({
   text: z
@@ -43,7 +44,23 @@ export async function POST(request: Request) {
       accounts,
       categories,
     });
-    return NextResponse.json(result, { status: 200 });
+
+    const allWarnings = [
+      ...result.warnings,
+      ...result.drafts.flatMap((d) => d.warnings),
+    ];
+
+    const extractionRunId = await createExtractionRun(db, auth.userId, {
+      kind: "chat",
+      strategy: "A",
+      promptVersion: result.promptVersion,
+      inputTokens: result.usage.inputTokens,
+      outputTokens: result.usage.outputTokens,
+      latencyMs: result.latencyMs,
+      warnings: allWarnings,
+    });
+
+    return NextResponse.json({ ...result, extractionRunId }, { status: 200 });
   } catch (err) {
     if (err instanceof GeminiServiceError) {
       return NextResponse.json(

@@ -8,6 +8,7 @@ import {
   jakartaStartOfDayUtcIso,
   normalizeToUtcIso,
 } from "@/lib/date";
+import { markExtractionRunEdited } from "@/lib/queries/extraction-runs";
 
 export const TRANSACTION_TYPES = ["expense", "income"] as const;
 export const TRANSACTION_SOURCES = ["manual", "chat", "receipt"] as const;
@@ -36,6 +37,8 @@ export const createTransactionSchema = z.object({
   categoryId: z.string().trim().min(1).nullable().optional(),
   accountId: z.string().trim().min(1).nullable().optional(),
   source: z.enum(TRANSACTION_SOURCES).default("manual"),
+  extractionRunId: z.string().trim().min(1).nullable().optional(),
+  userEdited: z.boolean().optional(),
 });
 
 export type CreateTransactionInput = z.infer<typeof createTransactionSchema>;
@@ -130,6 +133,15 @@ export async function createTransaction(
     receiptId: null,
     createdAt,
   });
+
+  if (input.extractionRunId) {
+    await markExtractionRunEdited(
+      db,
+      userId,
+      input.extractionRunId,
+      Boolean(input.userEdited)
+    );
+  }
 
   return {
     ok: true as const,

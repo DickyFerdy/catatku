@@ -23,8 +23,7 @@ interface ApiDraft {
   warnings: string[];
 }
 
-interface EditableDraft {
-  key: string;
+interface DraftSnapshot {
   amount: string;
   type: "expense" | "income";
   occurredAt: string;
@@ -32,6 +31,12 @@ interface EditableDraft {
   note: string;
   categoryId: string;
   accountId: string;
+}
+
+interface EditableDraft extends DraftSnapshot {
+  key: string;
+  extractionRunId: string | null;
+  initial: DraftSnapshot;
   warnings: string[];
   saving: boolean;
   error: string | null;
@@ -91,6 +96,7 @@ export function ChatExpenseLogger() {
       const data = (await res.json()) as {
         drafts?: ApiDraft[];
         warnings?: string[];
+        extractionRunId?: string;
         error?: string;
         allowManual?: boolean;
       };
@@ -102,20 +108,28 @@ export function ChatExpenseLogger() {
       }
 
       setGlobalWarnings(data.warnings ?? []);
+      const runId = data.extractionRunId ?? null;
       setDrafts(
-        data.drafts.map((d, idx) => ({
-          key: `${Date.now()}-${idx}`,
-          amount: d.amount !== null ? String(d.amount) : "",
-          type: d.type,
-          occurredAt: utcIsoToJakartaDateTimeInput(d.occurredAt),
-          merchant: d.merchant ?? "",
-          note: d.note ?? "",
-          categoryId: d.categoryId ?? "",
-          accountId: d.accountId ?? "",
-          warnings: d.warnings,
-          saving: false,
-          error: null,
-        }))
+        data.drafts.map((d, idx) => {
+          const snapshot: DraftSnapshot = {
+            amount: d.amount !== null ? String(d.amount) : "",
+            type: d.type,
+            occurredAt: utcIsoToJakartaDateTimeInput(d.occurredAt),
+            merchant: d.merchant ?? "",
+            note: d.note ?? "",
+            categoryId: d.categoryId ?? "",
+            accountId: d.accountId ?? "",
+          };
+          return {
+            key: `${Date.now()}-${idx}`,
+            extractionRunId: runId,
+            initial: snapshot,
+            ...snapshot,
+            warnings: d.warnings,
+            saving: false,
+            error: null,
+          };
+        })
       );
     } catch {
       setError("Gagal terhubung ke server.");
@@ -137,22 +151,39 @@ export function ChatExpenseLogger() {
   function createManualDraftFromText() {
     setError(null);
     setAllowManualFallback(false);
+    const snapshot: DraftSnapshot = {
+      amount: "",
+      type: "expense",
+      occurredAt: nowJakartaDateTimeInput(),
+      merchant: "",
+      note: text.trim(),
+      categoryId: "",
+      accountId: "",
+    };
     setDrafts((prev) => [
       {
         key: `manual-${Date.now()}`,
-        amount: "",
-        type: "expense",
-        occurredAt: nowJakartaDateTimeInput(),
-        merchant: "",
-        note: text.trim(),
-        categoryId: "",
-        accountId: "",
+        extractionRunId: null,
+        initial: snapshot,
+        ...snapshot,
         warnings: ["Diisi manual karena AI sedang tidak tersedia."],
         saving: false,
         error: null,
       },
       ...prev,
     ]);
+  }
+
+  function isDraftEdited(draft: EditableDraft): boolean {
+    return (
+      draft.amount.trim() !== draft.initial.amount.trim() ||
+      draft.type !== draft.initial.type ||
+      draft.occurredAt !== draft.initial.occurredAt ||
+      draft.merchant.trim() !== draft.initial.merchant.trim() ||
+      draft.note.trim() !== draft.initial.note.trim() ||
+      draft.categoryId !== draft.initial.categoryId ||
+      draft.accountId !== draft.initial.accountId
+    );
   }
 
   async function saveDraft(draft: EditableDraft) {
@@ -182,6 +213,8 @@ export function ChatExpenseLogger() {
           categoryId: draft.categoryId || null,
           accountId: draft.accountId || null,
           source: "chat",
+          extractionRunId: draft.extractionRunId,
+          userEdited: isDraftEdited(draft),
         }),
       });
       const data = (await res.json()) as { error?: string };
