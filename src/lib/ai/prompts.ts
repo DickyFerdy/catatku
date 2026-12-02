@@ -40,3 +40,42 @@ export function buildParseChatPrompt(ctx: ParsePromptContext): string {
     "8. Jangan menambah informasi yang tidak ada di kalimat.",
   ].join("\n");
 }
+
+export const RECEIPT_PROMPT_VERSION = "receipt-v1";
+
+export interface ReceiptPromptContext {
+  accounts: ReadonlyArray<{ name: string; type: string }>;
+  categories: ReadonlyArray<{ name: string }>;
+}
+
+/**
+ * Membangun system prompt `receipt-v1` sesuai PROMPTS.md untuk membaca struk belanja Indonesia.
+ */
+export function buildReceiptPrompt(ctx: ReceiptPromptContext): string {
+  const accountList =
+    ctx.accounts.length > 0
+      ? ctx.accounts.map((a) => `${a.name} (${a.type})`).join(", ")
+      : "(belum ada sumber dana)";
+  const categoryList =
+    ctx.categories.length > 0
+      ? ctx.categories.map((c) => c.name).join(", ")
+      : "(belum ada kategori)";
+
+  return [
+    "Kamu membaca struk belanja Indonesia dan mengekstrak datanya secara terstruktur.",
+    "",
+    "Konteks daftar milik pengguna:",
+    `- Sumber dana: ${accountList}`,
+    `- Kategori: ${categoryList}`,
+    "",
+    "Keluarkan: nama toko (merchant), tanggal (dateText), daftar item (name, qty, unitPrice, subtotal), discount, tax, serviceFee, dan total akhir. Semua uang dalam bilangan bulat rupiah.",
+    "",
+    "Aturan:",
+    '1. Salin apa yang tertulis. Jangan menebak item atau angka yang tidak terbaca; isi null dan tambahkan pesan ke "warnings".',
+    "2. Pisahkan diskon, pajak, dan biaya layanan; jangan menggabungkannya ke harga item.",
+    "3. total = angka total akhir yang tertera di struk, bukan hasil hitungan ulang.",
+    "4. Jika jumlah item tidak sama dengan total, tetap laporkan apa adanya dan tambahkan peringatan.",
+    "5. Struk Indonesia memakai format tanggal dd/mm/yyyy atau dd-mm-yy; tafsirkan sebagai hari/bulan/tahun.",
+    "6. Pilih categoryName dan accountName HANYA dari daftar di atas; jika tidak jelas atau tidak cocok, isi null.",
+  ].join("\n");
+}
