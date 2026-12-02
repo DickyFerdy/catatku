@@ -20,6 +20,7 @@ import {
   type ReceiptDraft,
   type ReceiptLlmOutput,
 } from "@/lib/receipt/schemas";
+import { validateReceiptDraft } from "@/lib/receipt/validate";
 
 export interface ReceiptImageInput {
   buffer: Buffer;
@@ -106,7 +107,7 @@ function normalizeReceiptOutput(
   );
   const matchedAccount = findByNameInsensitive(ctx.accounts, llm.accountName);
 
-  return receiptDraftSchema.parse({
+  const draft = receiptDraftSchema.parse({
     merchant: llm.merchant ?? null,
     occurredAt: resolvedDate.utcIso,
     items,
@@ -121,6 +122,12 @@ function normalizeReceiptOutput(
     strategy,
     warnings: Array.from(new Set(warnings)),
   });
+
+  const validated = validateReceiptDraft(draft, now);
+  return {
+    ...draft,
+    warnings: validated.warnings,
+  };
 }
 
 /**
