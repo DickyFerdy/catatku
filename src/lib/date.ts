@@ -76,3 +76,37 @@ export function utcIsoToJakartaDateTimeInput(utcIso: string): string {
   if (Number.isNaN(date.getTime())) return "";
   return nowJakartaDateTimeInput(date);
 }
+
+/**
+ * Mengembalikan bulan berjalan dalam format YYYY-MM di zona Asia/Jakarta.
+ */
+export function currentJakartaMonth(date = new Date()): string {
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: JAKARTA_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+  }).format(date);
+}
+
+/**
+ * Mengonversi YYYY-MM (Asia/Jakarta) menjadi rentang UTC [startUtc, endUtc].
+ */
+export function getJakartaMonthRangeUtc(
+  month: string
+): { startUtc: string; endUtc: string } | null {
+  const match = month.match(/^(\d{4})-(\d{2})$/);
+  if (!match?.[1] || !match[2]) return null;
+
+  const year = Number.parseInt(match[1], 10);
+  const mon = Number.parseInt(match[2], 10);
+  if (mon < 1 || mon > 12) return null;
+
+  const lastDay = new Date(Date.UTC(year, mon, 0)).getUTCDate();
+  const startMs = Date.UTC(year, mon - 1, 1, 0 - 7, 0, 0, 0);
+  const endMs = Date.UTC(year, mon - 1, lastDay, 23 - 7, 59, 59, 999);
+
+  return {
+    startUtc: new Date(startMs).toISOString(),
+    endUtc: new Date(endMs).toISOString(),
+  };
+}
