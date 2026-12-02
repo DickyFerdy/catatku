@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { SummaryBarChart } from "@/components/SummaryBarChart";
-import type { MonthlySummary } from "@/lib/queries/summary";
+import type { MonthlySummaryWithComparison } from "@/lib/queries/summary";
 
 export function MonthlySummaryView() {
   const [month, setMonth] = useState("");
-  const [summary, setSummary] = useState<MonthlySummary | null>(null);
+  const [summary, setSummary] = useState<MonthlySummaryWithComparison | null>(
+    null
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -19,7 +21,7 @@ export function MonthlySummaryView() {
         const query = month ? `?month=${encodeURIComponent(month)}` : "";
         const res = await fetch(`/api/summary${query}`);
         const data = (await res.json()) as {
-          summary?: MonthlySummary;
+          summary?: MonthlySummaryWithComparison;
           error?: string;
         };
         if (cancelled) return;
@@ -104,6 +106,25 @@ export function MonthlySummaryView() {
               <p className="mt-2 text-2xl font-bold text-zinc-900 dark:text-zinc-50">
                 Rp{summary.totalExpense.toLocaleString("id-ID")}
               </p>
+              <p
+                className={`mt-1.5 text-xs ${
+                  summary.comparison.expenseDiff > 0
+                    ? "text-red-600 dark:text-red-400"
+                    : summary.comparison.expenseDiff < 0
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-zinc-500"
+                }`}
+              >
+                {summary.comparison.previousExpense === 0
+                  ? `Belum ada pengeluaran di ${summary.comparison.previousMonth}`
+                  : summary.comparison.expenseDiff === 0
+                    ? `Sama dengan ${summary.comparison.previousMonth}`
+                    : `${summary.comparison.expenseDiff > 0 ? "Naik" : "Turun"} Rp${Math.abs(summary.comparison.expenseDiff).toLocaleString("id-ID")}${
+                        summary.comparison.expenseDiffPct !== null
+                          ? ` (${summary.comparison.expenseDiff > 0 ? "+" : ""}${summary.comparison.expenseDiffPct}%)`
+                          : ""
+                      } vs ${summary.comparison.previousMonth}`}
+              </p>
             </div>
             <div className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
               <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
@@ -111,6 +132,11 @@ export function MonthlySummaryView() {
               </p>
               <p className="mt-2 text-2xl font-bold text-emerald-600 dark:text-emerald-400">
                 Rp{summary.totalIncome.toLocaleString("id-ID")}
+              </p>
+              <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+                {summary.comparison.previousIncome === 0
+                  ? `Belum ada pemasukan di ${summary.comparison.previousMonth}`
+                  : `${summary.comparison.incomeDiff >= 0 ? "+" : "-"}Rp${Math.abs(summary.comparison.incomeDiff).toLocaleString("id-ID")} vs ${summary.comparison.previousMonth}`}
               </p>
             </div>
             <div className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">

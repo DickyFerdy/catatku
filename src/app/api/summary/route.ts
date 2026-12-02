@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { currentJakartaMonth } from "@/lib/date";
 import { requireApiUserId } from "@/lib/http";
-import { getMonthlySummary, monthSchema } from "@/lib/queries/summary";
+import {
+  getMonthlySummaryWithComparison,
+  monthSchema,
+} from "@/lib/queries/summary";
 
 export async function GET(request: Request) {
   const auth = await requireApiUserId();
@@ -19,6 +22,10 @@ export async function GET(request: Request) {
     );
   }
 
-  const summary = await getMonthlySummary(getDb(), auth.userId, parsed.data);
+  const summary = await getMonthlySummaryWithComparison(
+    getDb(),
+    auth.userId,
+    parsed.data
+  );
   return NextResponse.json({ summary }, { status: 200 });
 }

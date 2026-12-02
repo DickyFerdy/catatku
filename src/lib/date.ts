@@ -110,3 +110,19 @@ export function getJakartaMonthRangeUtc(
     endUtc: new Date(endMs).toISOString(),
   };
 }
+
+/**
+ * Mengembalikan bulan sebelumnya dalam format YYYY-MM (mis. "2026-01" -> "2025-12").
+ */
+export function getPreviousMonth(month: string): string | null {
+  const match = month.match(/^(\d{4})-(\d{2})$/);
+  if (!match?.[1] || !match[2]) return null;
+
+  const year = Number.parseInt(match[1], 10);
+  const mon = Number.parseInt(match[2], 10);
+  if (mon < 1 || mon > 12) return null;
+
+  const prevYear = mon === 1 ? year - 1 : year;
+  const prevMon = mon === 1 ? 12 : mon - 1;
+  return `${prevYear}-${String(prevMon).padStart(2, "0")}`;
+}

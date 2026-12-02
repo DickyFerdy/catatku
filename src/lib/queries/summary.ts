@@ -2,7 +2,7 @@ import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDatabase } from "@/db";
 import { accounts, categories, transactions } from "@/db/schema";
-import { getJakartaMonthRangeUtc } from "@/lib/date";
+import { getJakartaMonthRangeUtc, getPreviousMonth } from "@/lib/date";
 
 export const monthSchema = z
   .string()
@@ -30,6 +30,19 @@ export interface MonthlySummary {
   transactionCount: number;
   byCategory: CategorySummaryRow[];
   byAccount: AccountSummaryRow[];
+}
+
+export interface MonthComparison {
+  previousMonth: string;
+  previousExpense: number;
+  previousIncome: number;
+  expenseDiff: number;
+  expenseDiffPct: number | null;
+  incomeDiff: number;
+}
+
+export interface MonthlySummaryWithComparison extends MonthlySummary {
+  comparison: MonthComparison;
 }
 
 export async function getMonthlySummary(
@@ -125,5 +138,61 @@ export async function getMonthlySummary(
       total: Number(r.total),
       count: Number(r.count),
     })),
+  };
+}
+
+export async function compareMonths(
+  db: AppDatabase,
+  userId: string,
+  currentMonth: string,
+  previousMonth: string
+): Promise<{
+  current: MonthlySummary;
+  previous: MonthlySummary;
+  comparison: MonthComparison;
+}> {
+  const [current, previous] = await Promise.all([
+    getMonthlySummary(db, userId, currentMonth),
+    getMonthlySummary(db, userId, previousMonth),
+  ]);
+
+  const expenseDiff = current.totalExpense - previous.totalExpense;
+  const expenseDiffPct =
+    previous.totalExpense > 0
+      ? Math.round((expenseDiff / previous.totalExpense) * 1000) / 10
+      : null;
+
+  return {
+    current,
+    previous,
+    comparison: {
+      previousMonth,
+      previousExpense: previous.totalExpense,
+      previousIncome: previous.totalIncome,
+      expenseDiff,
+      expenseDiffPct,
+      incomeDiff: current.totalIncome - previous.totalIncome,
+    },
+  };
+}
+
+export async function getMonthlySummaryWithComparison(
+  db: AppDatabase,
+  userId: string,
+  month: string
+): Promise<MonthlySummaryWithComparison> {
+  const previousMonth = getPreviousMonth(month);
+  if (!previousMonth) {
+    throw new Error("Format bulan harus YYYY-MM");
+  }
+  const { current, comparison } = await compareMonths(
+    db,
+    userId,
+    month,
+    previousMonth
+  );
+  return {
+    ...current,
+    comparison,
   };
 }
