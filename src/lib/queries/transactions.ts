@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, lte, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDatabase } from "@/db";
-import { accounts, categories, transactions } from "@/db/schema";
+import { accounts, categories, receipts, transactions } from "@/db/schema";
 import {
   jakartaEndOfDayUtcIso,
   jakartaStartOfDayUtcIso,
@@ -12,6 +12,12 @@ import { markExtractionRunEdited } from "@/lib/queries/extraction-runs";
 
 export const TRANSACTION_TYPES = ["expense", "income"] as const;
 export const TRANSACTION_SOURCES = ["manual", "chat", "receipt"] as const;
+
+const receiptItemInputSchema = z.object({
+  name: z.string().trim().min(1),
+  qty: z.number().positive(),
+  price: z.number().int().nonnegative(),
+});
 
 export const createTransactionSchema = z.object({
   amount: z
@@ -39,6 +45,7 @@ export const createTransactionSchema = z.object({
   source: z.enum(TRANSACTION_SOURCES).default("manual"),
   extractionRunId: z.string().trim().min(1).nullable().optional(),
   userEdited: z.boolean().optional(),
+  receiptItems: z.array(receiptItemInputSchema).optional(),
 });
 
 export type CreateTransactionInput = z.infer<typeof createTransactionSchema>;
@@ -119,6 +126,19 @@ export async function createTransaction(
   const merchant = input.merchant ? input.merchant : null;
   const note = input.note ? input.note : null;
 
+  let receiptId: string | null = null;
+  if (input.receiptItems && input.receiptItems.length > 0) {
+    receiptId = randomUUID();
+    await db.insert(receipts).values({
+      id: receiptId,
+      userId,
+      imagePath: null,
+      itemsJson: JSON.stringify(input.receiptItems),
+      total: input.amount,
+      createdAt,
+    });
+  }
+
   await db.insert(transactions).values({
     id,
     userId,
@@ -130,7 +150,7 @@ export async function createTransaction(
     categoryId: refs.categoryId,
     accountId: refs.accountId,
     source: input.source,
-    receiptId: null,
+    receiptId,
     createdAt,
   });
 

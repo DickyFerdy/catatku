@@ -49,6 +49,12 @@ export default function Home() {
               Catat via Chat
             </Link>
             <Link
+              href="/receipt"
+              className="rounded-lg bg-zinc-900 px-3.5 py-1.5 font-medium text-white transition-colors hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+            >
+              Scan Struk
+            </Link>
+            <Link
               href="/transactions"
               className="rounded-lg border border-zinc-300 px-3.5 py-1.5 font-medium text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
             >
