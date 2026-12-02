@@ -78,6 +78,7 @@ export function ReceiptScanner() {
   const [note, setNote] = useState("");
   const [items, setItems] = useState<EditableItem[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [saveImage, setSaveImage] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -271,23 +272,36 @@ export function ReceiptScanner() {
 
     setSaving(true);
     try {
-      const res = await fetch("/api/transactions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount,
-          type: "expense",
-          occurredAt,
-          merchant: merchant.trim() || null,
-          note: note.trim() || null,
-          categoryId: categoryId || null,
-          accountId: accountId || null,
-          source: "receipt",
-          extractionRunId,
-          userEdited,
-          receiptItems,
-        }),
-      });
+      const payload = {
+        amount,
+        type: "expense",
+        occurredAt,
+        merchant: merchant.trim() || null,
+        note: note.trim() || null,
+        categoryId: categoryId || null,
+        accountId: accountId || null,
+        source: "receipt",
+        extractionRunId,
+        userEdited,
+        receiptItems,
+      };
+
+      let res: Response;
+      if (saveImage && file) {
+        const formData = new FormData();
+        formData.append("payload", JSON.stringify(payload));
+        formData.append("file", file);
+        res = await fetch("/api/transactions", {
+          method: "POST",
+          body: formData,
+        });
+      } else {
+        res = await fetch("/api/transactions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      }
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
         setError(data.error ?? "Gagal menyimpan transaksi struk.");
@@ -576,6 +590,19 @@ export function ReceiptScanner() {
               className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-950"
             />
           </div>
+
+          {file ? (
+            <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300">
+              <input
+                type="checkbox"
+                checked={saveImage}
+                onChange={(e) => setSaveImage(e.target.checked)}
+                className="rounded border-zinc-300"
+              />
+              Simpan foto struk di penyimpanan lokal (default: dibuang setelah
+              disimpan)
+            </label>
+          ) : null}
 
           <div className="flex justify-end">
             <button

@@ -7,6 +7,7 @@ import {
   listTransactions,
   listTransactionsFilterSchema,
 } from "@/lib/queries/transactions";
+import { ReceiptImageError } from "@/lib/receipt/image";
 
 export async function GET(request: Request) {
   const auth = await requireApiUserId();
@@ -36,10 +37,49 @@ export async function POST(request: Request) {
   const auth = await requireApiUserId();
   if (auth.error) return auth.error;
 
-  const body = await parseJsonBody(request);
-  if (body.error) return body.error;
+  const contentType = request.headers.get("content-type") ?? "";
+  let rawBody: unknown;
+  let receiptImageBuffer: Buffer | null = null;
 
-  const parsed = createTransactionSchema.safeParse(body.data);
+  if (contentType.includes("multipart/form-data")) {
+    let formData: FormData;
+    try {
+      formData = await request.formData();
+    } catch {
+      return NextResponse.json(
+        { error: "FormData tidak valid" },
+        { status: 400 }
+      );
+    }
+
+    const payloadRaw = formData.get("payload");
+    if (typeof payloadRaw !== "string") {
+      return NextResponse.json(
+        { error: "Field payload JSON wajib diisi" },
+        { status: 400 }
+      );
+    }
+
+    try {
+      rawBody = JSON.parse(payloadRaw);
+    } catch {
+      return NextResponse.json(
+        { error: "Payload JSON tidak valid" },
+        { status: 400 }
+      );
+    }
+
+    const file = formData.get("file");
+    if (file instanceof Blob && file.size > 0) {
+      receiptImageBuffer = Buffer.from(await file.arrayBuffer());
+    }
+  } else {
+    const body = await parseJsonBody(request);
+    if (body.error) return body.error;
+    rawBody = body.data;
+  }
+
+  const parsed = createTransactionSchema.safeParse(rawBody);
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message ?? "Input tidak valid" },
@@ -47,10 +87,21 @@ export async function POST(request: Request) {
     );
   }
 
-  const result = await createTransaction(getDb(), auth.userId, parsed.data);
-  if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: result.status });
+  try {
+    const result = await createTransaction(getDb(), auth.userId, parsed.data, {
+      receiptImageBuffer,
+    });
+    if (!result.ok) {
+      return NextResponse.json(
+        { error: result.error },
+        { status: result.status }
+      );
+    }
+    return NextResponse.json({ transaction: result.transaction }, { status: 201 });
+  } catch (err) {
+    if (err instanceof ReceiptImageError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    throw err;
   }
-
-  return NextResponse.json({ transaction: result.transaction }, { status: 201 });
 }

@@ -9,6 +9,10 @@ import {
   normalizeToUtcIso,
 } from "@/lib/date";
 import { markExtractionRunEdited } from "@/lib/queries/extraction-runs";
+import {
+  deleteReceiptImage,
+  saveReceiptImage,
+} from "@/lib/receipt/storage";
 
 export const TRANSACTION_TYPES = ["expense", "income"] as const;
 export const TRANSACTION_SOURCES = ["manual", "chat", "receipt"] as const;
@@ -116,7 +120,8 @@ async function validateTransactionRefs(
 export async function createTransaction(
   db: AppDatabase,
   userId: string,
-  input: CreateTransactionInput
+  input: CreateTransactionInput,
+  options?: { receiptImageBuffer?: Buffer | null }
 ) {
   const refs = await validateTransactionRefs(db, userId, input);
   if (!refs.ok) return refs;
@@ -127,13 +132,21 @@ export async function createTransaction(
   const note = input.note ? input.note : null;
 
   let receiptId: string | null = null;
-  if (input.receiptItems && input.receiptItems.length > 0) {
+  const hasItems = Boolean(input.receiptItems && input.receiptItems.length > 0);
+  const imageBuffer = options?.receiptImageBuffer ?? null;
+
+  if (hasItems || imageBuffer) {
     receiptId = randomUUID();
+    let imagePath: string | null = null;
+    if (imageBuffer) {
+      imagePath = await saveReceiptImage(userId, receiptId, imageBuffer);
+    }
+
     await db.insert(receipts).values({
       id: receiptId,
       userId,
-      imagePath: null,
-      itemsJson: JSON.stringify(input.receiptItems),
+      imagePath,
+      itemsJson: JSON.stringify(input.receiptItems ?? []),
       total: input.amount,
       createdAt,
     });
@@ -236,18 +249,46 @@ export async function deleteTransaction(
   userId: string,
   transactionId: string
 ) {
-  const result = await db
-    .delete(transactions)
+  const existing = await db
+    .select({ id: transactions.id, receiptId: transactions.receiptId })
+    .from(transactions)
     .where(
       and(eq(transactions.id, transactionId), eq(transactions.userId, userId))
-    );
+    )
+    .limit(1);
 
-  if (result.changes === 0) {
+  const txRow = existing[0];
+  if (!txRow) {
     return {
       ok: false as const,
       status: 404 as const,
       error: "Transaksi tidak ditemukan",
     };
+  }
+
+  await db
+    .delete(transactions)
+    .where(
+      and(eq(transactions.id, transactionId), eq(transactions.userId, userId))
+    );
+
+  if (txRow.receiptId) {
+    const [receiptRow] = await db
+      .select({ id: receipts.id, imagePath: receipts.imagePath })
+      .from(receipts)
+      .where(
+        and(eq(receipts.id, txRow.receiptId), eq(receipts.userId, userId))
+      )
+      .limit(1);
+
+    if (receiptRow) {
+      await deleteReceiptImage(receiptRow.imagePath);
+      await db
+        .delete(receipts)
+        .where(
+          and(eq(receipts.id, txRow.receiptId), eq(receipts.userId, userId))
+        );
+    }
   }
 
   return { ok: true as const };
