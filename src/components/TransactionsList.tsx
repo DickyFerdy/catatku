@@ -228,6 +228,14 @@ export function TransactionsList() {
     }
   }
 
+  const exportParams = new URLSearchParams();
+  if (from) exportParams.set("from", from);
+  if (to) exportParams.set("to", to);
+  if (categoryId) exportParams.set("categoryId", categoryId);
+  if (accountId) exportParams.set("accountId", accountId);
+  const exportQuery = exportParams.toString();
+  const exportHref = `/api/export.csv${exportQuery ? `?${exportQuery}` : ""}`;
+
   return (
     <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-10">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
@@ -239,7 +247,13 @@ export function TransactionsList() {
             Filter berdasarkan tanggal (WIB), kategori, dan sumber dana.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={exportHref}
+            className="rounded-lg border border-zinc-300 px-3.5 py-1.5 text-sm font-medium text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+          >
+            Ekspor CSV
+          </a>
           <Link
             href="/transactions/new"
             className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-emerald-700"
