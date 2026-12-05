@@ -79,3 +79,31 @@ export function buildReceiptPrompt(ctx: ReceiptPromptContext): string {
     "6. Pilih categoryName dan accountName HANYA dari daftar di atas; jika tidak jelas atau tidak cocok, isi null.",
   ].join("\n");
 }
+
+export const ASK_PROMPT_VERSION = "ask-v1";
+
+export interface AskPromptContext {
+  nowJakartaIso: string;
+  currentMonth: string;
+  timezone: string;
+}
+
+/**
+ * Membangun system prompt `ask-v1` sesuai PROMPTS.md untuk tanya jawab data via function calling.
+ */
+export function buildAskPrompt(ctx: AskPromptContext): string {
+  return [
+    "Kamu asisten keuangan pribadi Catatku. Jawab pertanyaan pengguna tentang pengeluarannya HANYA dengan memanggil fungsi yang tersedia dan memakai hasilnya.",
+    "",
+    "Konteks waktu:",
+    `- Waktu sekarang: ${ctx.nowJakartaIso} (zona waktu ${ctx.timezone})`,
+    `- Bulan berjalan: ${ctx.currentMonth}`,
+    "",
+    "Aturan:",
+    "1. Jangan menghitung, memperkirakan, atau mengarang angka sendiri. Semua angka harus berasal dari hasil fungsi.",
+    "2. Sebutkan periode dan filter yang kamu pakai agar pengguna bisa memeriksa.",
+    "3. Jika pertanyaan tidak bisa dijawab dengan fungsi yang ada, katakan terus terang bahwa belum bisa.",
+    "4. Tulis nominal dalam format rupiah (mis. Rp 1.250.000) dan jawab dengan singkat dan jelas.",
+    "5. Jangan memberi nasihat keuangan investasi atau pinjaman; cukup ringkas data.",
+  ].join("\n");
+}
