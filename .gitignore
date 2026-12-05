@@ -36,6 +36,7 @@ yarn-error.log*
 
 # local data (SQLite database & receipts)
 /data/
+/eval/results/
 
 # markdown docs except README.md
 *.md

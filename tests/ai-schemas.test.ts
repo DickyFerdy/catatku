@@ -24,7 +24,7 @@ describe("AI Gemini client & draft schemas", () => {
     process.env.GEMINI_API_KEY = "dummy-test-key";
     const client = getGeminiClient();
     expect(client).toBeDefined();
-    expect(DEFAULT_GEMINI_MODEL).toBe("gemini-2.5-flash");
+    expect(DEFAULT_GEMINI_MODEL).toBe("gemini-3.5-flash-lite");
   });
 
   it("validates raw LLM draft and normalized transaction draft", () => {
