@@ -7,7 +7,10 @@ import {
   listTransactions,
   listTransactionsFilterSchema,
 } from "@/lib/queries/transactions";
-import { ReceiptImageError } from "@/lib/receipt/image";
+import {
+  MAX_RECEIPT_IMAGE_BYTES,
+  ReceiptImageError,
+} from "@/lib/receipt/image";
 
 export async function GET(request: Request) {
   const auth = await requireApiUserId();
@@ -30,7 +33,10 @@ export async function GET(request: Request) {
   }
 
   const items = await listTransactions(getDb(), auth.userId, parsed.data);
-  return NextResponse.json({ transactions: items }, { status: 200 });
+  return NextResponse.json(
+    { transactions: items },
+    { status: 200, headers: { "Cache-Control": "private, no-store" } }
+  );
 }
 
 export async function POST(request: Request) {
@@ -71,6 +77,12 @@ export async function POST(request: Request) {
 
     const file = formData.get("file");
     if (file instanceof Blob && file.size > 0) {
+      if (file.size > MAX_RECEIPT_IMAGE_BYTES) {
+        return NextResponse.json(
+          { error: "Ukuran gambar melebihi batas maksimal 5 MB." },
+          { status: 413 }
+        );
+      }
       receiptImageBuffer = Buffer.from(await file.arrayBuffer());
     }
   } else {
@@ -102,6 +114,9 @@ export async function POST(request: Request) {
     if (err instanceof ReceiptImageError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
-    throw err;
+    return NextResponse.json(
+      { error: "Gagal menyimpan transaksi." },
+      { status: 500 }
+    );
   }
 }

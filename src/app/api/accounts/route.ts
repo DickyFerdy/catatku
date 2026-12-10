@@ -12,7 +12,10 @@ export async function GET() {
   if (auth.error) return auth.error;
 
   const items = await listAccounts(getDb(), auth.userId);
-  return NextResponse.json({ accounts: items }, { status: 200 });
+  return NextResponse.json(
+    { accounts: items },
+    { status: 200, headers: { "Cache-Control": "private, no-store" } }
+  );
 }
 
 export async function POST(request: Request) {

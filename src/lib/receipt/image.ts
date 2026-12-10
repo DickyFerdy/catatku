@@ -2,6 +2,7 @@ import sharp from "sharp";
 
 export const MAX_RECEIPT_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 export const MAX_RECEIPT_DIMENSION = 1600;
+export const MAX_RECEIPT_INPUT_PIXELS = 25_000_000; // 25 MP (cegah decompression bomb)
 
 export const ALLOWED_IMAGE_MIME_TYPES = [
   "image/jpeg",
@@ -98,7 +99,9 @@ export async function validateAndPreprocessReceiptImage(
   }
 
   try {
-    const pipeline = sharp(input)
+    const pipeline = sharp(input, {
+      limitInputPixels: MAX_RECEIPT_INPUT_PIXELS,
+    })
       .rotate()
       .resize({
         width: MAX_RECEIPT_DIMENSION,

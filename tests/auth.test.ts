@@ -107,7 +107,7 @@ describe("auth API routes (/api/auth/*)", () => {
       jsonRequest({ email: "nobody@example.com", password: "password123" })
     );
     expect(badEmail.status).toBe(401);
-  });
+  }, 15_000);
 
   it("clears session cookie on logout", async () => {
     const res = await logoutPost();

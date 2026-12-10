@@ -5,6 +5,13 @@ import { registerUser } from "@/lib/auth/service";
 import { createSessionToken, setSessionCookie } from "@/lib/auth/session";
 
 export async function POST(request: Request) {
+  if (process.env.ALLOW_REGISTRATION?.trim().toLowerCase() === "false") {
+    return NextResponse.json(
+      { error: "Pendaftaran akun baru sedang ditutup." },
+      { status: 403 }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();

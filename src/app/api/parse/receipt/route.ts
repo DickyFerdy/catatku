@@ -9,6 +9,7 @@ import {
 import { createExtractionRun } from "@/lib/queries/extraction-runs";
 import { extractReceipt } from "@/lib/receipt/extract";
 import {
+  MAX_RECEIPT_IMAGE_BYTES,
   ReceiptImageError,
   validateAndPreprocessReceiptImage,
 } from "@/lib/receipt/image";
@@ -32,6 +33,13 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: "File gambar struk wajib diunggah." },
       { status: 400 }
+    );
+  }
+
+  if (file.size > MAX_RECEIPT_IMAGE_BYTES) {
+    return NextResponse.json(
+      { error: "Ukuran gambar melebihi batas maksimal 5 MB." },
+      { status: 413 }
     );
   }
 

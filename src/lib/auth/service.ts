@@ -6,6 +6,9 @@ import { seedDefaultAccountsAndCategories } from "@/lib/queries/accounts-categor
 import { hashPassword, verifyPassword } from "./password";
 import type { AuthInput } from "./schemas";
 
+const DUMMY_PASSWORD_HASH =
+  "$2b$12$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234";
+
 export type AuthUser = {
   id: string;
   email: string;
@@ -61,6 +64,8 @@ export async function loginUser(
 
   const user = found[0];
   if (!user) {
+    // Jalankan verifikasi terhadap hash dummy agar waktu respons konsisten (mitigasi timing side-channel).
+    await verifyPassword(input.password, DUMMY_PASSWORD_HASH);
     return { ok: false, status: 401, error: "Email atau password salah" };
   }
 

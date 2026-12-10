@@ -27,5 +27,8 @@ export async function GET(request: Request) {
     auth.userId,
     parsed.data
   );
-  return NextResponse.json({ summary }, { status: 200 });
+  return NextResponse.json(
+    { summary },
+    { status: 200, headers: { "Cache-Control": "private, no-store" } }
+  );
 }

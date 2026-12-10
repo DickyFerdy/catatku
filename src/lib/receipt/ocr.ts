@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import sharp from "sharp";
+import { MAX_RECEIPT_INPUT_PIXELS } from "@/lib/receipt/image";
 
 export interface OcrResult {
   text: string;
@@ -21,7 +22,7 @@ export interface RunReceiptOcrOptions {
  * - penajaman ringan dan output PNG lossless
  */
 export async function preprocessImageForOcr(buffer: Buffer): Promise<Buffer> {
-  return sharp(buffer)
+  return sharp(buffer, { limitInputPixels: MAX_RECEIPT_INPUT_PIXELS })
     .rotate()
     .grayscale()
     .normalize()
