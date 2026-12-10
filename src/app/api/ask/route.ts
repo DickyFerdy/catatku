@@ -4,6 +4,10 @@ import { getDb } from "@/db";
 import { askAboutData } from "@/lib/ai/ask";
 import { GeminiServiceError } from "@/lib/ai/errors";
 import { parseJsonBody, requireApiUserId } from "@/lib/http";
+import {
+  checkGeminiRateLimit,
+  createRateLimitResponse,
+} from "@/lib/rate-limit";
 
 const askRequestSchema = z.object({
   question: z
@@ -16,6 +20,11 @@ const askRequestSchema = z.object({
 export async function POST(request: Request) {
   const auth = await requireApiUserId();
   if (auth.error) return auth.error;
+
+  const rl = checkGeminiRateLimit(auth.userId, "ask");
+  if (!rl.allowed) {
+    return createRateLimitResponse(rl);
+  }
 
   const body = await parseJsonBody(request);
   if (body.error) return body.error;

@@ -7,6 +7,10 @@ import {
   listCategories,
 } from "@/lib/queries/accounts-categories";
 import { createExtractionRun } from "@/lib/queries/extraction-runs";
+import {
+  checkGeminiRateLimit,
+  createRateLimitResponse,
+} from "@/lib/rate-limit";
 import { extractReceipt } from "@/lib/receipt/extract";
 import {
   MAX_RECEIPT_IMAGE_BYTES,
@@ -17,6 +21,11 @@ import {
 export async function POST(request: Request) {
   const auth = await requireApiUserId();
   if (auth.error) return auth.error;
+
+  const rl = checkGeminiRateLimit(auth.userId, "parse-receipt");
+  if (!rl.allowed) {
+    return createRateLimitResponse(rl, { allowManual: true });
+  }
 
   let formData: FormData;
   try {

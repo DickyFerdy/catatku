@@ -9,6 +9,10 @@ import {
   listCategories,
 } from "@/lib/queries/accounts-categories";
 import { createExtractionRun } from "@/lib/queries/extraction-runs";
+import {
+  checkGeminiRateLimit,
+  createRateLimitResponse,
+} from "@/lib/rate-limit";
 
 const parseChatRequestSchema = z.object({
   text: z
@@ -21,6 +25,11 @@ const parseChatRequestSchema = z.object({
 export async function POST(request: Request) {
   const auth = await requireApiUserId();
   if (auth.error) return auth.error;
+
+  const rl = checkGeminiRateLimit(auth.userId, "parse-chat");
+  if (!rl.allowed) {
+    return createRateLimitResponse(rl, { allowManual: true });
+  }
 
   const body = await parseJsonBody(request);
   if (body.error) return body.error;
