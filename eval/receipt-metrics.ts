@@ -288,3 +288,111 @@ export function aggregateReceiptReport(
       .map((s) => ({ id: s.id, condition: s.condition, reasons: s.reasons })),
   };
 }
+
+export interface ReceiptStrategyComparison {
+  strategyA: ReceiptEvalReport;
+  strategyB: ReceiptEvalReport;
+  deltaBMinusA: {
+    totalAccuracyPct: number;
+    dateAccuracyPct: number;
+    merchantAccuracyPct: number;
+    avgItemF1Pct: number;
+    p50LatencyMs: number;
+    p95LatencyMs: number;
+    avgInputTokens: number;
+    avgOutputTokens: number;
+    avgCostUsd: number;
+    errorCount: number;
+  };
+  byCondition: Record<
+    string,
+    {
+      cases: number;
+      aTotalExact: number;
+      bTotalExact: number;
+      aAvgItemF1Pct: number;
+      bAvgItemF1Pct: number;
+    }
+  >;
+  recommendedStrategy: "A" | "B";
+}
+
+function round1(n: number): number {
+  return Math.round(n * 10) / 10;
+}
+
+function round6(n: number): number {
+  return Math.round(n * 1_000_000) / 1_000_000;
+}
+
+/**
+ * Membandingkan laporan evaluasi Strategi A vs Strategi B secara konsisten
+ * (akurasi, Item F1, latency, token, estimasi biaya, dan pemecahan per kondisi).
+ */
+export function compareReceiptReports(
+  reportA: ReceiptEvalReport,
+  reportB: ReceiptEvalReport
+): ReceiptStrategyComparison {
+  const allConditions = Array.from(
+    new Set([
+      ...Object.keys(reportA.byCondition),
+      ...Object.keys(reportB.byCondition),
+    ])
+  ).sort();
+
+  const byCondition: ReceiptStrategyComparison["byCondition"] = {};
+  for (const cond of allConditions) {
+    const a = reportA.byCondition[cond];
+    const b = reportB.byCondition[cond];
+    byCondition[cond] = {
+      cases: Math.max(a?.cases ?? 0, b?.cases ?? 0),
+      aTotalExact: a?.totalExact ?? 0,
+      bTotalExact: b?.totalExact ?? 0,
+      aAvgItemF1Pct: a?.avgItemF1Pct ?? 0,
+      bAvgItemF1Pct: b?.avgItemF1Pct ?? 0,
+    };
+  }
+
+  let recommendedStrategy: "A" | "B" = "A";
+  if (reportB.totalAccuracyPct > reportA.totalAccuracyPct) {
+    recommendedStrategy = "B";
+  } else if (reportB.totalAccuracyPct === reportA.totalAccuracyPct) {
+    if (reportB.avgItemF1Pct > reportA.avgItemF1Pct) {
+      recommendedStrategy = "B";
+    } else if (
+      reportB.avgItemF1Pct === reportA.avgItemF1Pct &&
+      reportB.p50LatencyMs < reportA.p50LatencyMs
+    ) {
+      recommendedStrategy = "B";
+    }
+  }
+
+  return {
+    strategyA: reportA,
+    strategyB: reportB,
+    deltaBMinusA: {
+      totalAccuracyPct: round1(
+        reportB.totalAccuracyPct - reportA.totalAccuracyPct
+      ),
+      dateAccuracyPct: round1(
+        reportB.dateAccuracyPct - reportA.dateAccuracyPct
+      ),
+      merchantAccuracyPct: round1(
+        reportB.merchantAccuracyPct - reportA.merchantAccuracyPct
+      ),
+      avgItemF1Pct: round1(reportB.avgItemF1Pct - reportA.avgItemF1Pct),
+      p50LatencyMs: Math.round(reportB.p50LatencyMs - reportA.p50LatencyMs),
+      p95LatencyMs: Math.round(reportB.p95LatencyMs - reportA.p95LatencyMs),
+      avgInputTokens: Math.round(
+        reportB.avgInputTokens - reportA.avgInputTokens
+      ),
+      avgOutputTokens: Math.round(
+        reportB.avgOutputTokens - reportA.avgOutputTokens
+      ),
+      avgCostUsd: round6(reportB.avgCostUsd - reportA.avgCostUsd),
+      errorCount: reportB.errorCount - reportA.errorCount,
+    },
+    byCondition,
+    recommendedStrategy,
+  };
+}

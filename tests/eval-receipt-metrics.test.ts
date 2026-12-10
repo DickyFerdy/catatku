@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { ReceiptDraft } from "@/lib/receipt/schemas";
 import {
   aggregateReceiptReport,
+  compareReceiptReports,
   scoreReceiptCase,
   type ReceiptEvalCase,
+  type ReceiptEvalReport,
 } from "../eval/receipt-metrics";
 
 describe("receipt evaluation metrics & scoring", () => {
@@ -115,5 +117,70 @@ describe("receipt evaluation metrics & scoring", () => {
     expect(report.totalAccuracyPct).toBe(0);
     expect(report.byCondition["banyak_item"]?.cases).toBe(1);
     expect(report.byCondition["thermal_pudar"]?.cases).toBe(1);
+  });
+
+  it("compares Strategy A and Strategy B reports with deltas and recommendation", () => {
+    const reportA: ReceiptEvalReport = {
+      strategy: "A",
+      totalCases: 10,
+      errorCount: 1,
+      totalAccuracyPct: 80,
+      dateAccuracyPct: 90,
+      merchantAccuracyPct: 80,
+      avgItemF1Pct: 85.5,
+      p50LatencyMs: 2500,
+      p95LatencyMs: 4200,
+      avgInputTokens: 600,
+      avgOutputTokens: 90,
+      avgCostUsd: 0.000405,
+      byCondition: {
+        normal: { cases: 5, totalExact: 5, avgItemF1Pct: 95 },
+        miring: { cases: 5, totalExact: 3, avgItemF1Pct: 76 },
+      },
+      failures: [],
+    };
+
+    const reportB: ReceiptEvalReport = {
+      strategy: "B",
+      totalCases: 10,
+      errorCount: 2,
+      totalAccuracyPct: 70,
+      dateAccuracyPct: 80,
+      merchantAccuracyPct: 60,
+      avgItemF1Pct: 65,
+      p50LatencyMs: 4800,
+      p95LatencyMs: 9100,
+      avgInputTokens: 320,
+      avgOutputTokens: 85,
+      avgCostUsd: 0.00028,
+      byCondition: {
+        normal: { cases: 5, totalExact: 5, avgItemF1Pct: 90 },
+        miring: { cases: 5, totalExact: 2, avgItemF1Pct: 40 },
+      },
+      failures: [],
+    };
+
+    const cmp = compareReceiptReports(reportA, reportB);
+
+    expect(cmp.recommendedStrategy).toBe("A");
+    expect(cmp.deltaBMinusA.totalAccuracyPct).toBe(-10);
+    expect(cmp.deltaBMinusA.avgItemF1Pct).toBe(-20.5);
+    expect(cmp.deltaBMinusA.p50LatencyMs).toBe(2300);
+    expect(cmp.deltaBMinusA.avgInputTokens).toBe(-280);
+    expect(cmp.deltaBMinusA.errorCount).toBe(1);
+    expect(cmp.byCondition["miring"]).toEqual({
+      cases: 5,
+      aTotalExact: 3,
+      bTotalExact: 2,
+      aAvgItemF1Pct: 76,
+      bAvgItemF1Pct: 40,
+    });
+
+    const tieBreaker = compareReceiptReports(reportA, {
+      ...reportA,
+      strategy: "B",
+      avgItemF1Pct: 90,
+    });
+    expect(tieBreaker.recommendedStrategy).toBe("B");
   });
 });
