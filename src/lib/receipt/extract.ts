@@ -13,6 +13,7 @@ import {
 import { normalizeIndonesianAmount } from "@/lib/parsing/amount";
 import { resolveRelativeJakartaDate } from "@/lib/parsing/date";
 import type { AllowedImageMimeType } from "@/lib/receipt/image";
+import { runReceiptOcr, type OcrResult } from "@/lib/receipt/ocr";
 import {
   receiptDraftSchema,
   receiptLlmSchema,
@@ -48,6 +49,7 @@ export interface ExtractReceiptDeps {
   client?: Pick<GoogleGenAI, "models">;
   model?: string;
   timeoutMs?: number;
+  ocrFn?: (buffer: Buffer) => Promise<OcrResult>;
 }
 
 export type ReceiptExtractor = (
@@ -130,6 +132,40 @@ function normalizeReceiptOutput(
   };
 }
 
+function parseReceiptLlmResponse(
+  rawText: string | undefined
+): ReceiptLlmOutput {
+  if (!rawText) {
+    throw new GeminiServiceError(
+      "INVALID_RESPONSE",
+      502,
+      "AI mengembalikan respons kosong saat membaca struk."
+    );
+  }
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(rawText);
+  } catch {
+    throw new GeminiServiceError(
+      "INVALID_RESPONSE",
+      502,
+      "Output AI untuk struk bukan JSON yang valid."
+    );
+  }
+
+  const llmResult = receiptLlmSchema.safeParse(parsedJson);
+  if (!llmResult.success) {
+    throw new GeminiServiceError(
+      "INVALID_RESPONSE",
+      502,
+      "Output AI tidak sesuai skema struk."
+    );
+  }
+
+  return llmResult.data;
+}
+
 /**
  * Strategi A: mengirim gambar struk langsung ke Gemini (multimodal)
  * dengan structured output sesuai receiptResponseSchema.
@@ -190,37 +226,104 @@ export const extractReceiptStrategyA: ReceiptExtractor = async (
   }
   const latencyMs = Date.now() - startedAt;
 
-  const rawText = response.text;
-  if (!rawText) {
-    throw new GeminiServiceError(
-      "INVALID_RESPONSE",
-      502,
-      "AI mengembalikan respons kosong saat membaca struk."
-    );
-  }
-
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(rawText);
-  } catch {
-    throw new GeminiServiceError(
-      "INVALID_RESPONSE",
-      502,
-      "Output AI untuk struk bukan JSON yang valid."
-    );
-  }
-
-  const llmResult = receiptLlmSchema.safeParse(parsedJson);
-  if (!llmResult.success) {
-    throw new GeminiServiceError(
-      "INVALID_RESPONSE",
-      502,
-      "Output AI tidak sesuai skema struk."
-    );
-  }
+  const llmData = parseReceiptLlmResponse(response.text);
 
   return {
-    draft: normalizeReceiptOutput(llmResult.data, ctx, "A"),
+    draft: normalizeReceiptOutput(llmData, ctx, "A"),
+    promptVersion: RECEIPT_PROMPT_VERSION,
+    usage: {
+      inputTokens: response.usageMetadata?.promptTokenCount ?? null,
+      outputTokens: response.usageMetadata?.candidatesTokenCount ?? null,
+    },
+    latencyMs,
+  };
+};
+
+/**
+ * Strategi B: menjalankan OCR lokal (tesseract.js) pada gambar struk,
+ * lalu mengirim teks mentah hasil OCR ke Gemini (text-only) dengan structured output.
+ */
+export const extractReceiptStrategyB: ReceiptExtractor = async (
+  image,
+  ctx,
+  deps = {}
+) => {
+  const model = deps.model ?? DEFAULT_GEMINI_MODEL;
+  const timeoutMs = deps.timeoutMs ?? DEFAULT_GEMINI_TIMEOUT_MS;
+
+  let client: Pick<GoogleGenAI, "models">;
+  try {
+    client = deps.client ?? getGeminiClient();
+  } catch (err) {
+    throw mapGeminiError(err);
+  }
+
+  const startedAt = Date.now();
+  const ocr = await (deps.ocrFn ?? runReceiptOcr)(image.buffer);
+  if (!ocr.text.trim()) {
+    throw new GeminiServiceError(
+      "INVALID_RESPONSE",
+      502,
+      "Teks tidak terbaca dari gambar struk (OCR kosong)."
+    );
+  }
+
+  const systemInstruction = buildReceiptPrompt({
+    accounts: ctx.accounts,
+    categories: ctx.categories,
+  });
+
+  let response;
+  try {
+    response = await withTimeout(
+      client.models.generateContent({
+        model,
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: [
+                  "Berikut teks mentah hasil OCR dari struk belanja Indonesia. Ekstrak datanya ke dalam format JSON sesuai aturan.",
+                  "",
+                  "--- TEKS OCR ---",
+                  ocr.text,
+                ].join("\n"),
+              },
+            ],
+          },
+        ],
+        config: {
+          systemInstruction,
+          responseMimeType: "application/json",
+          responseSchema: receiptResponseSchema,
+          temperature: 0.1,
+        },
+      }),
+      timeoutMs
+    );
+  } catch (err) {
+    throw mapGeminiError(err);
+  }
+  const latencyMs = Date.now() - startedAt;
+
+  const llmData = parseReceiptLlmResponse(response.text);
+  const draft = normalizeReceiptOutput(llmData, ctx, "B");
+  const warnings =
+    ocr.confidence < 50
+      ? Array.from(
+          new Set([
+            ...draft.warnings,
+            "Kualitas pembacaan OCR rendah; periksa kembali hasil ekstraksi.",
+          ])
+        )
+      : draft.warnings;
+
+  return {
+    draft: {
+      ...draft,
+      warnings,
+    },
     promptVersion: RECEIPT_PROMPT_VERSION,
     usage: {
       inputTokens: response.usageMetadata?.promptTokenCount ?? null,
@@ -240,7 +343,7 @@ export async function extractReceipt(
 ): Promise<ExtractReceiptResult> {
   const strategy = ctx.strategy ?? "A";
   if (strategy === "B") {
-    throw new Error("Strategi B (OCR + Gemini) belum diimplementasikan.");
+    return extractReceiptStrategyB(image, ctx, deps);
   }
   return extractReceiptStrategyA(image, ctx, deps);
 }
