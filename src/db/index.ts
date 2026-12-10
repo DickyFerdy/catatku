@@ -4,7 +4,7 @@ import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import * as schema from "./schema";
 
-function resolveDbPath(rawUrl?: string): string {
+export function resolveDbPath(rawUrl?: string): string {
   const url = rawUrl ?? process.env.DATABASE_URL ?? "./data/app.db";
   return url.startsWith("file:") ? url.slice("file:".length) : url;
 }

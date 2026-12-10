@@ -12,6 +12,7 @@
     "test:watch": "vitest",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "db:backup": "tsx scripts/backup-db.ts",
     "eval:chat": "tsx eval/eval-chat.ts",
     "eval:receipt:a": "tsx eval/eval-receipt.ts --strategy=A",
     "eval:receipt:b": "tsx eval/eval-receipt.ts --strategy=B",
