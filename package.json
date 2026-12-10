@@ -16,6 +16,7 @@
     "eval:receipt:a": "tsx eval/eval-receipt.ts --strategy=A",
     "eval:receipt:b": "tsx eval/eval-receipt.ts --strategy=B",
     "eval:receipt:compare": "tsx eval/compare-receipts.ts",
+    "eval:ask": "tsx eval/eval-ask.ts",
     "eval": "npm run eval:chat"
   },
   "dependencies": {
